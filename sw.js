@@ -1,4 +1,4 @@
-const cacheName = "timeblock-reality-v50-ld8-order";
+const cacheName = "timeblock-reality-v51-week-clip";
 const assets = [
   "./?v=20261121-cut-now",
   "index.html?v=20261121-cut-now",

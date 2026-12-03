@@ -2795,10 +2795,14 @@
         const dayEnd = addDays(dayStart, 1);
         const planBlocks = clipBlocksToDay(state.plan, dayStart, dayEnd);
         const actualBlocks = clipBlocksToDay(state.actual, dayStart, dayEnd);
+        // The running block counts toward today's totals, not the timeline grid.
+        const runningBlocks = state.active?.start && state.active?.categoryId
+          ? clipBlocksToDay([{ ...state.active, end: new Date().toISOString() }], dayStart, dayEnd)
+          : [];
         const items = [...planBlocks, ...actualBlocks]
           .sort((a, b) => new Date(a.start) - new Date(b.start));
 
-        renderDailySummary(planBlocks, actualBlocks);
+        renderDailySummary(planBlocks, [...actualBlocks, ...runningBlocks]);
 
         els.todayList.innerHTML = "";
         if (!items.length) {
@@ -3003,7 +3007,7 @@
       function renderReview() {
         const start = startOfWeek(new Date());
         const end = addDays(start, 7);
-        const planBlocks = blocksInRange(state.plan, start, end);
+        const planBlocks = clipBlocksToDay(state.plan, start, end);
         const actualBlocks = weekActualBlocks(start, end);
         const planMinutes = sumBlockMinutes(planBlocks);
         const actualMinutes = sumBlockMinutes(actualBlocks);
@@ -3187,7 +3191,7 @@
       function buildWeeklyMemoryText() {
         const start = startOfWeek(new Date());
         const end = addDays(start, 7);
-        const planBlocks = blocksInRange(state.plan, start, end);
+        const planBlocks = clipBlocksToDay(state.plan, start, end);
         const actualBlocks = weekActualBlocks(start, end);
         const planMinutes = sumBlockMinutes(planBlocks);
         const actualMinutes = sumBlockMinutes(actualBlocks);
@@ -3899,7 +3903,8 @@
         const running = state.active?.start && state.active?.categoryId
           ? [{ ...state.active, end: new Date().toISOString() }]
           : [];
-        return blocksInRange([...state.actual, ...running], start, end);
+        // Clip like Today does: Sunday-night sleep belongs partly to the new week.
+        return clipBlocksToDay([...state.actual, ...running], start, end);
       }
 
       function blocksInRange(blocks, start, end) {
