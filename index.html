@@ -3030,8 +3030,7 @@
             const actual = sumBlockMinutes(actualBlocks.filter((block) => block.categoryId === category.id));
             return { category, planned, actual, drift: actual - planned };
           })
-          .filter((row) => row.planned || row.actual)
-          .sort((a, b) => Math.abs(b.drift) - Math.abs(a.drift));
+          .filter((row) => row.planned || row.actual);
 
         els.weeklyInsight.innerHTML = buildWeeklyInsight({
           actualMinutes,
@@ -3062,7 +3061,8 @@
           return "<strong>No weekly signal yet</strong><span>Sync your LD8 plan or capture actual blocks to see weekly drift.</span>";
         }
 
-        const biggest = summary.rows[0];
+        // Rows stay in LD8 order (1 BD..8 LS); pick the largest drift here instead.
+        const biggest = [...summary.rows].sort((a, b) => Math.abs(b.drift) - Math.abs(a.drift))[0];
         if (biggest && Math.abs(biggest.drift) >= 60) {
           const direction = biggest.drift > 0 ? "more actual time than planned" : "less actual time than planned";
           return `<strong>Largest weekly drift: ${biggest.category.code}</strong><span>${formatSignedHours(biggest.drift)} ${direction}. Review whether this is intentional.</span>`;
