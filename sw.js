@@ -1,4 +1,4 @@
-const cacheName = "timeblock-reality-v48-cut-now";
+const cacheName = "timeblock-reality-v49-plan-autosync";
 const assets = [
   "./?v=20261121-cut-now",
   "index.html?v=20261121-cut-now",

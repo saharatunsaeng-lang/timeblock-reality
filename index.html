@@ -1120,6 +1120,8 @@
       const googleClientId = "809951458535-dg6gjp5nk4fjrgs1kngrger4cni90er9.apps.googleusercontent.com";
       const googleScopes = "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events";
       const thirtyMinuteSignalMs = 30 * 60 * 1000;
+      const planAutoSyncMs = 15 * 60 * 1000;
+      let planAutoSyncInFlight = false;
       // After this many failed passes a block stops holding up the rest of the queue.
       const maxSyncAttempts = 3;
       // How far back bootstrap reads history, and how much of it is kept locally.
@@ -1854,6 +1856,7 @@
         try {
           const result = await runServer("syncPlanWeek");
           state.plan = result.blocks || [];
+          state.planSyncedAt = new Date().toISOString();
           if (result.calendars) applyCalendarStatus(result.calendars);
           saveState();
           render();
@@ -1869,7 +1872,30 @@
         }
       }
 
+      // The plan used to refresh only from the Sync Plan button, so Weekly Review
+      // kept showing an old week's plan (a domain planned in GCal read as 0m).
+      async function autoSyncPlanIfStale() {
+        if (planAutoSyncInFlight || operationInFlight || !googleAccessToken) return;
+        const last = new Date(state.planSyncedAt || 0).getTime();
+        const fresh = Date.now() - last < planAutoSyncMs && last >= startOfWeek(new Date()).getTime();
+        if (fresh) return;
+        planAutoSyncInFlight = true;
+        try {
+          const result = await runServer("syncPlanWeek");
+          state.plan = result.blocks || [];
+          state.planSyncedAt = new Date().toISOString();
+          if (result.calendars) applyCalendarStatus(result.calendars);
+          saveState();
+          render();
+        } catch (error) {
+          // Quiet: the next refresh retries, and Sync Plan still reports errors.
+        } finally {
+          planAutoSyncInFlight = false;
+        }
+      }
+
       async function refreshStatus() {
+        autoSyncPlanIfStale();
         if (refreshInFlight) return;
         if (await refreshFromWatchWorker()) return;
         // A paired device has one authority for the live block. Falling back to
@@ -2978,7 +3004,7 @@
         const start = startOfWeek(new Date());
         const end = addDays(start, 7);
         const planBlocks = blocksInRange(state.plan, start, end);
-        const actualBlocks = blocksInRange(state.actual, start, end);
+        const actualBlocks = weekActualBlocks(start, end);
         const planMinutes = sumBlockMinutes(planBlocks);
         const actualMinutes = sumBlockMinutes(actualBlocks);
         const matchedMinutes = matchedPlanActualMinutes(planBlocks, actualBlocks);
@@ -3162,7 +3188,7 @@
         const start = startOfWeek(new Date());
         const end = addDays(start, 7);
         const planBlocks = blocksInRange(state.plan, start, end);
-        const actualBlocks = blocksInRange(state.actual, start, end);
+        const actualBlocks = weekActualBlocks(start, end);
         const planMinutes = sumBlockMinutes(planBlocks);
         const actualMinutes = sumBlockMinutes(actualBlocks);
         const matchedMinutes = matchedPlanActualMinutes(planBlocks, actualBlocks);
@@ -3866,6 +3892,14 @@
 
       function sumBlockMinutes(blocks) {
         return blocks.reduce((sum, block) => sum + minutesBetween(block.start, block.end), 0);
+      }
+
+      // Count the running block up to now, or the domain you are in reads short.
+      function weekActualBlocks(start, end) {
+        const running = state.active?.start && state.active?.categoryId
+          ? [{ ...state.active, end: new Date().toISOString() }]
+          : [];
+        return blocksInRange([...state.actual, ...running], start, end);
       }
 
       function blocksInRange(blocks, start, end) {
