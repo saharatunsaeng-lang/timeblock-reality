@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261121-cut-now" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261209-active-note" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -175,8 +175,17 @@
       }
 
       .now-card {
+        flex-wrap: wrap;
         padding: 12px;
         margin-bottom: 12px;
+      }
+
+      .active-note {
+        flex: 1 1 100%;
+      }
+
+      .active-note input {
+        font-weight: 600;
       }
 
       .now-card.has-checkin {
@@ -868,6 +877,10 @@
             <button class="secondary-button relabel-button" id="forgotTapButton" type="button">Forgot to tap</button>
             <button class="secondary-button relabel-button" id="cutNowButton" type="button">Cut now</button>
           </div>
+          <label class="active-note" id="activeNoteField" hidden>
+            Note
+            <input id="activeNote" type="text" placeholder="What are you doing in this block?" autocomplete="off" enterkeyhint="done" />
+          </label>
         </section>
 
         <section class="cut-banner" id="cutBanner" hidden>
@@ -1102,7 +1115,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261121-cut-now"></script>
+    <script src="push-config.js?v=20261209-active-note"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1175,6 +1188,8 @@
         viewTitle: document.querySelector("#viewTitle"),
         nowCard: document.querySelector(".now-card"),
         activeTitle: document.querySelector("#activeTitle"),
+        activeNoteField: document.querySelector("#activeNoteField"),
+        activeNote: document.querySelector("#activeNote"),
         runningLabel: document.querySelector("#runningLabel"),
         activeElapsed: document.querySelector("#activeElapsed"),
         activeMeta: document.querySelector("#activeMeta"),
@@ -1302,6 +1317,14 @@
         els.wrongDomainButton.addEventListener("click", () => openRelabelSheet("wrong"));
         els.forgotTapButton.addEventListener("click", () => openRelabelSheet("forgot"));
         els.cutNowButton.addEventListener("click", cutActiveNow);
+        els.activeNote.addEventListener("input", () => {
+          if (!state.active) return;
+          state.active.note = els.activeNote.value;
+          saveState();
+        });
+        els.activeNote.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") els.activeNote.blur();
+        });
         els.cancelCutButton.addEventListener("click", cancelPendingCut);
         els.closeRelabelSheetButton.addEventListener("click", closeRelabelSheet);
         els.relabelSheetScrim.addEventListener("click", closeRelabelSheet);
@@ -1458,6 +1481,22 @@
         }
       }
 
+      // The app and worker fill an empty description with these; they are not
+      // something the user wrote, so they must never show up as a note.
+      const placeholderNotes = new Set(["Active block from TimeBlock Reality", "Logged from TimeBlock Reality"]);
+      function userNote(note) {
+        const text = String(note || "").trim();
+        return placeholderNotes.has(text) ? "" : text;
+      }
+
+      // Google's copy of the running block does not know a note typed on this
+      // device yet, so a refresh of the same block must not wipe it.
+      function keepActiveNote(incoming, current = state.active) {
+        if (!incoming) return incoming;
+        const localNote = current && current.id === incoming.id ? userNote(current.note) : "";
+        return { ...incoming, note: localNote || userNote(incoming.note) };
+      }
+
       function finishActiveBlockLocally(endAt = new Date()) {
         if (!state.active) return null;
         localActiveSeq += 1;
@@ -1475,7 +1514,7 @@
         const block = {
           id: state.active.id,
           categoryId: state.active.categoryId,
-          note: "",
+          note: userNote(state.active.note),
           start: state.active.start,
           end: end.toISOString(),
           googleEventId,
@@ -1534,7 +1573,7 @@
               // The check-in counters only exist on this device; the Google copy
               // does not carry them, so merge rather than replace.
               state.active = {
-                ...result.active,
+                ...keepActiveNote(result.active),
                 reminderCount: getReminderCount(state.active),
                 reminderSentAt: state.active.reminderSentAt || "",
               };
@@ -1765,7 +1804,7 @@
         els.manualCategory.value = block.categoryId;
         els.manualStart.value = toTimeInput(new Date(block.start));
         els.manualEnd.value = toTimeInput(new Date(block.end));
-        els.manualNote.value = block.note || "";
+        els.manualNote.value = userNote(block.note);
         // The usual miss is sleep: the evening block runs on until morning.
         els.splitCategory.value = "bd";
         els.splitAt.value = toTimeInput(addMinutes(new Date(block.start), Math.round((new Date(block.end) - new Date(block.start)) / 120000)));
@@ -1998,19 +2037,29 @@
         const reminderSentAt = previous && previous.id === expectedActiveId ? previous.reminderSentAt || "" : "";
         if (result.active && state.active?.id === expectedActiveId) {
           state.active = {
-            ...result.active,
+            ...keepActiveNote(result.active),
             reminderCount: checkins,
             reminderSentAt,
           };
         }
         const closedBlocks = (result.closed || []).map((item) => item?.block).filter(Boolean);
+        const notesToPush = [];
         closedBlocks.forEach((serverBlock) => {
           const localBlock = state.actual.find((block) => block.id === serverBlock.id);
-          if (localBlock) Object.assign(localBlock, serverBlock, { syncStatus: "synced", syncError: "", workerPending: false });
-          else state.actual.push({ ...serverBlock, workerPending: false });
+          if (localBlock) {
+            const localNote = userNote(localBlock.note);
+            Object.assign(localBlock, serverBlock, { syncStatus: "synced", syncError: "", workerPending: false });
+            // The worker closes the Google event without the note typed here,
+            // so keep it and write it to the event afterwards.
+            if (localNote && localNote !== userNote(serverBlock.note)) {
+              localBlock.note = localNote;
+              notesToPush.push(localBlock);
+            }
+          } else state.actual.push({ ...serverBlock, workerPending: false });
         });
         const closedIds = new Set(closedBlocks.map((block) => block.id));
         if (closedIds.size) state.syncQueue = state.syncQueue.filter((task) => !closedIds.has(task.blockId));
+        notesToPush.forEach((block) => queueActualSync(block));
         cleanupPersistentSyncQueue();
         saveState();
         els.watchSyncStatus.textContent = "Connected";
@@ -2111,7 +2160,7 @@
         if (Array.isArray(result.plan)) state.plan = result.plan;
         if (Array.isArray(result.actual)) state.actual = mergeBlocks(state.actual, result.actual, result.range);
         if ("active" in result && !pendingSyncCount && !localActionInFlight && !switchedSinceRequest) {
-          const incomingActive = resolveIncomingActive(result.active);
+          const incomingActive = keepActiveNote(resolveIncomingActive(result.active));
           // Both being absent is the normal idle case; `?.` made that compare equal
           // and then dereferenced null, throwing out of bootstrap before it saved.
           if (incomingActive && state.active?.relabelPending && incomingActive.id === state.active.id) {
@@ -2253,8 +2302,13 @@
           els.activeElapsed.textContent = "";
           els.activeMeta.textContent = bootstrapReady ? "Tap a domain to start" : "Loading current state...";
           els.relabelActions.hidden = true;
+          els.activeNoteField.hidden = true;
+          els.activeNote.value = "";
         } else {
           els.relabelActions.hidden = false;
+          els.activeNoteField.hidden = false;
+          // Never overwrite what is being typed right now.
+          if (document.activeElement !== els.activeNote) els.activeNote.value = userNote(state.active.note);
           els.activeTitle.textContent = categoryShortLabel(state.active.categoryId);
           els.runningLabel.hidden = false;
           els.activeElapsed.hidden = false;
