@@ -1,9 +1,9 @@
-const cacheName = "timeblock-reality-v52-active-note";
+const cacheName = "timeblock-reality-v53-note-smooth";
 const assets = [
-  "./?v=20261209-active-note",
-  "index.html?v=20261209-active-note",
-  "manifest.webmanifest?v=20261209-active-note",
-  "push-config.js?v=20261209-active-note",
+  "./?v=20261209-note-smooth",
+  "index.html?v=20261209-note-smooth",
+  "manifest.webmanifest?v=20261209-note-smooth",
+  "push-config.js?v=20261209-note-smooth",
   "icon.svg",
 ];
 
@@ -66,7 +66,7 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of clients) {
         if (client.url.startsWith(self.location.origin) && "focus" in client) return client.focus();
       }
-      return self.clients.openWindow("./?v=20261209-active-note");
+      return self.clients.openWindow("./?v=20261209-note-smooth");
     }),
   );
 });

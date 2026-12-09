@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261209-active-note" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261209-note-smooth" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -184,7 +184,9 @@
         flex: 1 1 100%;
       }
 
+      /* 16px or more, or iOS zooms the whole page when the box is tapped. */
       .active-note input {
+        font-size: 16px;
         font-weight: 600;
       }
 
@@ -1115,7 +1117,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261209-active-note"></script>
+    <script src="push-config.js?v=20261209-note-smooth"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1317,11 +1319,23 @@
         els.wrongDomainButton.addEventListener("click", () => openRelabelSheet("wrong"));
         els.forgotTapButton.addEventListener("click", () => openRelabelSheet("forgot"));
         els.cutNowButton.addEventListener("click", cutActiveNow);
+        // Writing the whole state on every key is slow on a phone; save once
+        // typing pauses, and right away when the box loses focus.
+        let activeNoteSaveTimer = 0;
+        const saveActiveNote = () => {
+          window.clearTimeout(activeNoteSaveTimer);
+          activeNoteSaveTimer = 0;
+          if (!state.active || state.active.note === els.activeNote.value) return;
+          state.active.note = els.activeNote.value;
+          saveState();
+        };
         els.activeNote.addEventListener("input", () => {
           if (!state.active) return;
           state.active.note = els.activeNote.value;
-          saveState();
+          window.clearTimeout(activeNoteSaveTimer);
+          activeNoteSaveTimer = window.setTimeout(() => saveState(), 800);
         });
+        els.activeNote.addEventListener("blur", saveActiveNote);
         els.activeNote.addEventListener("keydown", (event) => {
           if (event.key === "Enter") els.activeNote.blur();
         });
@@ -2302,13 +2316,17 @@
           els.activeElapsed.textContent = "";
           els.activeMeta.textContent = bootstrapReady ? "Tap a domain to start" : "Loading current state...";
           els.relabelActions.hidden = true;
-          els.activeNoteField.hidden = true;
-          els.activeNote.value = "";
+          if (!els.activeNoteField.hidden) {
+            els.activeNoteField.hidden = true;
+            els.activeNote.value = "";
+          }
         } else {
           els.relabelActions.hidden = false;
-          els.activeNoteField.hidden = false;
-          // Never overwrite what is being typed right now.
-          if (document.activeElement !== els.activeNote) els.activeNote.value = userNote(state.active.note);
+          if (els.activeNoteField.hidden) els.activeNoteField.hidden = false;
+          // This runs every second: touch the box only when the note really
+          // changed, and never while it is being typed in.
+          const shownNote = userNote(state.active.note);
+          if (document.activeElement !== els.activeNote && els.activeNote.value !== shownNote) els.activeNote.value = shownNote;
           els.activeTitle.textContent = categoryShortLabel(state.active.categoryId);
           els.runningLabel.hidden = false;
           els.activeElapsed.hidden = false;
