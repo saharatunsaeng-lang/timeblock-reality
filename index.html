@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261209-note-smooth" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261209-note-fix" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1117,7 +1117,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261209-note-smooth"></script>
+    <script src="push-config.js?v=20261209-note-fix"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1497,10 +1497,11 @@
 
       // The app and worker fill an empty description with these; they are not
       // something the user wrote, so they must never show up as a note.
-      const placeholderNotes = new Set(["Active block from TimeBlock Reality", "Logged from TimeBlock Reality"]);
+      // Kept inside the function: a top-level const here is not ready yet when
+      // init() first draws the screen.
       function userNote(note) {
         const text = String(note || "").trim();
-        return placeholderNotes.has(text) ? "" : text;
+        return text === "Active block from TimeBlock Reality" || text === "Logged from TimeBlock Reality" ? "" : text;
       }
 
       // Google's copy of the running block does not know a note typed on this
