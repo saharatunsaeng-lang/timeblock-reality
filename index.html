@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261210-plan-baseline" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261210-note-via-worker" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1193,7 +1193,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261210-plan-baseline"></script>
+    <script src="push-config.js?v=20261210-note-via-worker"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1248,6 +1248,7 @@
       let workerSwitchInFlight = false;
       let fixTargetBlockId = "";
       let noteSheetBlockId = "";
+      let noteFlushInFlight = false;
       let noteSavedTimer = 0;
       let activeSignalTimer = 0;
       let backgroundPushReady = false;
@@ -1579,8 +1580,13 @@
       // device yet, so a refresh of the same block must not wipe it.
       function keepActiveNote(incoming, current = state.active) {
         if (!incoming) return incoming;
-        const localNote = current && current.id === incoming.id ? userNote(current.note) : "";
-        return { ...incoming, note: localNote || userNote(incoming.note) };
+        const sameBlock = current && current.id === incoming.id;
+        const localNote = sameBlock ? userNote(current.note) : "";
+        return {
+          ...incoming,
+          note: localNote || userNote(incoming.note),
+          ...(sameBlock && current.notePending ? { notePending: true } : {}),
+        };
       }
 
       function finishActiveBlockLocally(endAt = new Date()) {
@@ -1601,6 +1607,7 @@
           id: state.active.id,
           categoryId: state.active.categoryId,
           note: userNote(state.active.note),
+          ...(state.active.notePending ? { notePending: true } : {}),
           start: state.active.start,
           end: end.toISOString(),
           googleEventId,
@@ -1908,11 +1915,14 @@
         const target = running ? state.active : state.actual.find((block) => block.id === noteSheetBlockId);
         if (target) {
           target.note = text;
-          if (!running) {
+          if (hasPairedWatchWorker()) {
+            target.notePending = true;
+          } else if (!running) {
             target.updatedAt = new Date().toISOString();
             queueActualSync(target);
           }
           saveState();
+          flushPendingNotes();
         }
         closeNoteSheet();
         els.activeNoteSaved.hidden = false;
@@ -1946,6 +1956,9 @@
         const range = resolveEditedRange(block, els.manualStart.value, els.manualEnd.value);
         block.categoryId = els.manualCategory.value;
         block.note = els.manualNote.value.trim();
+        // A hand edit is newer than whatever the worker holds for this block.
+        block.workerPending = false;
+        block.notePending = false;
         block.start = range.start.toISOString();
         block.end = range.end.toISOString();
         block.updatedAt = new Date().toISOString();
@@ -2187,7 +2200,7 @@
         });
         const closedIds = new Set(closedBlocks.map((block) => block.id));
         if (closedIds.size) state.syncQueue = state.syncQueue.filter((task) => !closedIds.has(task.blockId));
-        notesToPush.forEach((block) => queueActualSync(block));
+        notesToPush.forEach((block) => { block.notePending = true; });
         cleanupPersistentSyncQueue();
         saveState();
         els.watchSyncStatus.textContent = "Connected";
@@ -2197,6 +2210,7 @@
         syncBackgroundPushState({ keepalive: true });
         scheduleActiveSignal();
         render();
+        flushPendingNotes();
       }
 
       async function refreshFromWatchWorker() {
@@ -2287,7 +2301,10 @@
         const switchedSinceRequest = seqAtRequest !== localActiveSeq;
         if (Array.isArray(result.plan)) state.plan = result.plan;
         if (result.planBaseline && typeof result.planBaseline === "object") state.planBaseline = result.planBaseline;
-        if (Array.isArray(result.actual)) state.actual = mergeBlocks(state.actual, result.actual, result.range);
+        if (Array.isArray(result.actual)) {
+          adoptWorkerSavedBlocks(result.actual);
+          state.actual = mergeBlocks(state.actual, result.actual, result.range);
+        }
         if ("active" in result && !pendingSyncCount && !localActionInFlight && !switchedSinceRequest) {
           const incomingActive = keepActiveNote(resolveIncomingActive(result.active));
           // Both being absent is the normal idle case; `?.` made that compare equal
@@ -2321,6 +2338,7 @@
         syncHomeScreenBadge();
         syncBackgroundPushState();
         scheduleActiveSignal();
+        flushPendingNotes();
         render();
       }
 
@@ -2369,6 +2387,80 @@
         const start = new Date(block.start).getTime();
         if (!(start >= new Date(range.start).getTime() && start < new Date(range.end).getTime())) return true;
         return serverBlocks.some((item) => item.googleEventId === block.googleEventId);
+      }
+
+      // When the phone gives up waiting on a switch, the worker usually finished
+      // it anyway. A local block still marked unsaved that the calendar now holds
+      // is taken as saved, so it stops asking to connect Google. A real local
+      // edit (different times or domain) still waiting to go up is left alone.
+      function adoptWorkerSavedBlocks(serverBlocks) {
+        const byId = new Map(serverBlocks.map((block) => [block.id, block]));
+        const paired = hasPairedWatchWorker();
+        state.actual.forEach((local) => {
+          const server = byId.get(local.id);
+          if (!server) return;
+          const unsynced = Boolean(local.syncStatus && local.syncStatus !== "synced");
+          const localNote = userNote(local.note);
+          const noteToSend = local.notePending || (unsynced && localNote && localNote !== userNote(server.note));
+          if (unsynced) {
+            const sameBlock = local.categoryId === server.categoryId
+              && Math.abs(new Date(local.start) - new Date(server.start)) < 1000
+              && Math.abs(new Date(local.end) - new Date(server.end)) < 1000;
+            if (!(local.workerPending || sameBlock)) return;
+            Object.assign(local, server, { syncStatus: "synced", syncError: "", workerPending: false });
+          }
+          if (noteToSend && paired) {
+            local.note = localNote;
+            local.notePending = true;
+            server.note = localNote;
+            server.notePending = true;
+          }
+        });
+      }
+
+      async function sendNoteToWorker(blockId, note) {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 8000);
+        try {
+          const response = await fetch(`${calendarWorkerUrl}/app/block-note`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${workerDeviceToken()}`,
+              "x-push-installation": getPushInstallationId(),
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ blockId, note }),
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          return response.ok;
+        } catch (error) {
+          return false;
+        } finally {
+          window.clearTimeout(timeout);
+        }
+      }
+
+      // Notes reach the calendar through the paired worker, so they do not need
+      // Google connected on the phone. Unsent ones are retried on the next
+      // refresh (the running block's placeholder may not exist yet).
+      async function flushPendingNotes() {
+        if (noteFlushInFlight || !hasPairedWatchWorker()) return;
+        const targets = [
+          ...(state.active?.notePending ? [state.active] : []),
+          ...state.actual.filter((block) => block.notePending),
+        ];
+        if (!targets.length) return;
+        noteFlushInFlight = true;
+        try {
+          for (const block of targets) {
+            if (await sendNoteToWorker(block.id, userNote(block.note))) block.notePending = false;
+          }
+          saveState();
+          render();
+        } finally {
+          noteFlushInFlight = false;
+        }
       }
 
       function mergeBlocks(localBlocks, serverBlocks, range) {
