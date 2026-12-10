@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261209-note-sheet" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261210-plan-baseline" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -178,6 +178,13 @@
         flex-wrap: wrap;
         padding: 12px;
         margin-bottom: 12px;
+      }
+
+      .plan-source {
+        margin: 8px 2px 0;
+        color: var(--muted);
+        font-size: 0.72rem;
+        font-weight: 700;
       }
 
       .active-note-button {
@@ -970,6 +977,7 @@
           <div class="metrics-grid" id="todaySummaryGrid"></div>
           <div class="insight-card" id="todayInsight"></div>
           <div class="daily-domain-list" id="todayDomainRows"></div>
+          <p class="plan-source" id="todayPlanSource"></p>
         </section>
         <div class="section-heading">
           <h2>Timeline</h2>
@@ -988,6 +996,7 @@
         <div class="insight-card" id="weeklyInsight"></div>
         <section class="review-card">
           <div class="review-list" id="reviewRows"></div>
+          <p class="plan-source" id="weekPlanSource"></p>
         </section>
 
         <div class="section-heading">
@@ -1184,7 +1193,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261209-note-sheet"></script>
+    <script src="push-config.js?v=20261210-plan-baseline"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1259,6 +1268,8 @@
         viewTitle: document.querySelector("#viewTitle"),
         nowCard: document.querySelector(".now-card"),
         activeTitle: document.querySelector("#activeTitle"),
+        todayPlanSource: document.querySelector("#todayPlanSource"),
+        weekPlanSource: document.querySelector("#weekPlanSource"),
         activeNoteButton: document.querySelector("#activeNoteButton"),
         activeNotePreview: document.querySelector("#activeNotePreview"),
         activeNoteSaved: document.querySelector("#activeNoteSaved"),
@@ -2275,6 +2286,7 @@
         if (!result) return;
         const switchedSinceRequest = seqAtRequest !== localActiveSeq;
         if (Array.isArray(result.plan)) state.plan = result.plan;
+        if (result.planBaseline && typeof result.planBaseline === "object") state.planBaseline = result.planBaseline;
         if (Array.isArray(result.actual)) state.actual = mergeBlocks(state.actual, result.actual, result.range);
         if ("active" in result && !pendingSyncCount && !localActionInFlight && !switchedSinceRequest) {
           const incomingActive = keepActiveNote(resolveIncomingActive(result.active));
@@ -2968,6 +2980,7 @@
         const dayStart = startOfToday();
         const dayEnd = addDays(dayStart, 1);
         const planBlocks = clipBlocksToDay(state.plan, dayStart, dayEnd);
+        const reviewPlan = clipBlocksToDay(reviewPlanBlocks(), dayStart, dayEnd);
         const actualBlocks = clipBlocksToDay(state.actual, dayStart, dayEnd);
         // The running block counts toward today's totals, not the timeline grid.
         const runningBlocks = state.active?.start && state.active?.categoryId
@@ -2976,7 +2989,10 @@
         const items = [...planBlocks, ...actualBlocks]
           .sort((a, b) => new Date(a.start) - new Date(b.start));
 
-        renderDailySummary(planBlocks, [...actualBlocks, ...runningBlocks]);
+        renderDailySummary(reviewPlan, [...actualBlocks, ...runningBlocks]);
+        els.todayPlanSource.textContent = baselineDayCount(dayStart, dayEnd)
+          ? "Plan = as duplicated. Moves in the calendar do not change it."
+          : "Plan = live calendar (no duplicate saved for today).";
 
         els.todayList.innerHTML = "";
         if (!items.length) {
@@ -2993,6 +3009,22 @@
         const day = new Date();
         day.setHours(0, 0, 0, 0);
         return day;
+      }
+
+      // Review measures against the plan as it was duplicated, not the calendar
+      // after the owner has moved blocks to follow real life. A day the worker
+      // holds a duplicate snapshot for uses that; any other day uses the live plan.
+      function reviewPlanBlocks() {
+        const baseline = state.planBaseline || {};
+        const live = state.plan.filter((block) => !baseline[dateKey(block.start)]);
+        return [...Object.values(baseline).flat(), ...live];
+      }
+
+      function baselineDayCount(start, end) {
+        const baseline = state.planBaseline || {};
+        let count = 0;
+        for (let day = new Date(start); day < end; day = addDays(day, 1)) if (baseline[dateKey(day)]) count += 1;
+        return count;
       }
 
       function clipBlocksToDay(blocks, dayStart, dayEnd) {
@@ -3181,13 +3213,19 @@
       function renderReview() {
         const start = startOfWeek(new Date());
         const end = addDays(start, 7);
-        const planBlocks = clipBlocksToDay(state.plan, start, end);
+        const planBlocks = clipBlocksToDay(reviewPlanBlocks(), start, end);
         const actualBlocks = weekActualBlocks(start, end);
         const planMinutes = sumBlockMinutes(planBlocks);
         const actualMinutes = sumBlockMinutes(actualBlocks);
         const matchedMinutes = matchedPlanActualMinutes(planBlocks, actualBlocks);
         const adherence = planMinutes ? Math.round((matchedMinutes / planMinutes) * 100) : 0;
         const driftMinutes = actualMinutes - planMinutes;
+        const savedDays = baselineDayCount(start, end);
+        els.weekPlanSource.textContent = savedDays === 7
+          ? "Plan = as duplicated. Moves in the calendar do not change it."
+          : savedDays
+            ? `Plan = as duplicated for ${savedDays} of 7 days; the rest from the live calendar.`
+            : "Plan = live calendar (no duplicate saved for this week).";
         els.metricsGrid.innerHTML = "";
         [
           ["Plan", formatHours(planMinutes)],
@@ -3365,7 +3403,7 @@
       function buildWeeklyMemoryText() {
         const start = startOfWeek(new Date());
         const end = addDays(start, 7);
-        const planBlocks = clipBlocksToDay(state.plan, start, end);
+        const planBlocks = clipBlocksToDay(reviewPlanBlocks(), start, end);
         const actualBlocks = weekActualBlocks(start, end);
         const planMinutes = sumBlockMinutes(planBlocks);
         const actualMinutes = sumBlockMinutes(actualBlocks);
@@ -3560,6 +3598,7 @@
 
       function normalizeLoadedState() {
         state.plan = Array.isArray(state.plan) ? state.plan : [];
+        state.planBaseline = state.planBaseline && typeof state.planBaseline === "object" ? state.planBaseline : {};
         state.actual = Array.isArray(state.actual) ? state.actual : [];
         state.syncQueue = Array.isArray(state.syncQueue) ? state.syncQueue : [];
         state.actionLog = Array.isArray(state.actionLog) ? state.actionLog : [];
@@ -3986,6 +4025,7 @@
           const saved = JSON.parse(localStorage.getItem(storageKey)) || {};
           return {
             plan: Array.isArray(saved.plan) ? saved.plan : [],
+            planBaseline: saved.planBaseline && typeof saved.planBaseline === "object" ? saved.planBaseline : {},
             actual: Array.isArray(saved.actual) ? saved.actual : [],
             active: saved.active || null,
             pendingCut: saved.pendingCut || null,
