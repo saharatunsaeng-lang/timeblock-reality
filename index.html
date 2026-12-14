@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261210-note-via-worker" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261214-fresh-on-open" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1193,7 +1193,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261210-note-via-worker"></script>
+    <script src="push-config.js?v=20261214-fresh-on-open"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1391,7 +1391,10 @@
         }, foregroundWatchRefreshMs);
         setInterval(tickActiveTimer, 1000);
         if ("serviceWorker" in navigator) {
-          navigator.serviceWorker.register("sw.js")
+          watchForAppUpdate();
+          // updateViaCache "none": always fetch sw.js itself from the network,
+          // so a new build is noticed the first time the app checks.
+          navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
             .then(() => refreshBackgroundPush())
             .catch(() => {});
         }
@@ -2281,8 +2284,59 @@
         }
       }
 
+      // A phone resumes the PWA from memory instead of loading it again, so the
+      // old build kept running until the app was swiped away. When a new service
+      // worker takes over, reload once - but never under a half-typed note.
+      var appUpdateReloadPending = false; // var: read by handlers wired before this line runs
+      var appUpdateReloading = false;
+
+      function isTypingSomething() {
+        const el = document.activeElement;
+        if (!el) return false;
+        const editable = el.tagName === "TEXTAREA" || el.isContentEditable
+          || (el.tagName === "INPUT" && !["button", "checkbox", "radio", "submit"].includes(el.type));
+        return editable && Boolean(el.value || el.textContent);
+      }
+
+      function reloadForAppUpdate() {
+        if (appUpdateReloading) return;
+        if (!document.hidden && isTypingSomething()) {
+          appUpdateReloadPending = true;
+          return;
+        }
+        appUpdateReloading = true;
+        window.location.reload();
+      }
+
+      function watchForAppUpdate() {
+        // No controller yet means this is the first install, not an update.
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (hadController) reloadForAppUpdate();
+        });
+        document.addEventListener("visibilitychange", () => {
+          if (appUpdateReloadPending && document.hidden) reloadForAppUpdate();
+        });
+        document.addEventListener("focusout", () => {
+          if (appUpdateReloadPending) setTimeout(() => {
+            if (!isTypingSomething()) reloadForAppUpdate();
+          }, 0);
+        });
+      }
+
+      async function checkForAppUpdate() {
+        if (!("serviceWorker" in navigator)) return;
+        try {
+          const registration = await navigator.serviceWorker.getRegistration();
+          await registration?.update();
+        } catch (error) {
+          // Offline or Pages unreachable: keep running the build we have.
+        }
+      }
+
       function handleVisibilityResume() {
         if (document.hidden) return;
+        checkForAppUpdate();
         logAction("resume app");
         setDefaultTimes();
         triggerThirtyMinuteSignal();

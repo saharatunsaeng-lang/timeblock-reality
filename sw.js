@@ -1,9 +1,9 @@
-const cacheName = "timeblock-reality-v57-note-via-worker";
+const cacheName = "timeblock-reality-v58-fresh-on-open";
 const assets = [
-  "./?v=20261210-note-via-worker",
-  "index.html?v=20261210-note-via-worker",
-  "manifest.webmanifest?v=20261210-note-via-worker",
-  "push-config.js?v=20261210-note-via-worker",
+  "./?v=20261214-fresh-on-open",
+  "index.html?v=20261214-fresh-on-open",
+  "manifest.webmanifest?v=20261214-fresh-on-open",
+  "push-config.js?v=20261214-fresh-on-open",
   "icon.svg",
 ];
 
@@ -27,8 +27,10 @@ self.addEventListener("fetch", (event) => {
   const isVersionedAsset = new URL(request.url).searchParams.has("v");
 
   if (isDocument || isVersionedAsset) {
+    // "no-cache" makes the browser ask GitHub Pages whether the page changed
+    // instead of reusing its own copy for up to 10 minutes after a deploy.
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-cache" })
         .then((response) => {
           const copy = response.clone();
           caches.open(cacheName).then((cache) => cache.put(request, copy));
@@ -66,7 +68,7 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of clients) {
         if (client.url.startsWith(self.location.origin) && "focus" in client) return client.focus();
       }
-      return self.clients.openWindow("./?v=20261210-note-via-worker");
+      return self.clients.openWindow("./?v=20261214-fresh-on-open");
     }),
   );
 });
