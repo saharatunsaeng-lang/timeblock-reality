@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261214-undo-tap" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261214-undo-resumes" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1193,7 +1193,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261214-undo-tap"></script>
+    <script src="push-config.js?v=20261214-undo-resumes"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1500,8 +1500,8 @@
       }
 
       // A mistap is usually noticed at once: tapping that same domain again
-      // within a minute puts the domain that was running before back.
-
+      // within a minute puts the domain that was running before back - the
+      // earlier block itself, still timing from its own start.
 
       function undoableSwitchFor(categoryId) {
         const last = state.lastSwitch;
@@ -1512,14 +1512,68 @@
         return age >= 0 && age <= 60 * 1000 ? last : null;
       }
 
+      async function resumePreviousBlock(undo) {
+        const mistap = state.active;
+        const ended = state.actual.find((block) => block.id === undo.fromBlockId);
+        // workerPending: the worker has not confirmed the mistapped block yet.
+        if (!ended || !mistap || mistap.workerPending || !hasPairedWatchWorker()) return false;
+        localActionInFlight = true;
+        render();
+        try {
+          const response = await fetch(`${calendarWorkerUrl}/app/undo-switch`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${workerDeviceToken()}`,
+              "content-type": "application/json",
+              "x-push-installation": getPushInstallationId(),
+            },
+            body: JSON.stringify({ blockId: mistap.id, previousBlockId: ended.id }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(8000),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || result.active?.id !== ended.id) {
+            logAction(`undo tap via worker failed: ${result.error || response.status}`);
+            return false;
+          }
+          // The calendar already changed; if this device moved on meanwhile,
+          // the next refresh brings the resumed block in.
+          if (state.active?.id !== mistap.id) return true;
+          state.actual = state.actual.filter((block) => block.id !== ended.id);
+          state.active = {
+            ...result.active,
+            note: userNote(ended.note) || userNote(result.active.note),
+            ...(ended.notePending ? { notePending: true } : {}),
+            reminderCount: Math.floor((Date.now() - new Date(result.active.start).getTime()) / thirtyMinuteSignalMs),
+          };
+          localActiveSeq += 1;
+          saveState();
+          syncHomeScreenBadge();
+          syncBackgroundPushState({ keepalive: true });
+          scheduleActiveSignal();
+          updateSyncStatus(`Tap undone - ${categoryShortLabel(ended.categoryId)} continues`);
+          return true;
+        } catch (error) {
+          logAction(`undo tap via worker failed: ${readableError(error)}`);
+          return false;
+        } finally {
+          localActionInFlight = false;
+          render();
+        }
+      }
+
       function tapDomain(categoryId) {
         const undo = undoableSwitchFor(categoryId);
         if (undo) {
           if (isCaptureLocked()) return;
           state.lastSwitch = null;
+          saveState();
           logAction(`undo tap ${categoryShortLabel(categoryId)} -> ${categoryShortLabel(undo.fromCategoryId)}`);
-          relabelActiveBlock(undo.fromCategoryId);
-          updateSyncStatus(`Tap undone - back to ${categoryShortLabel(undo.fromCategoryId)}`);
+          resumePreviousBlock(undo).then((resumed) => {
+            // Without the worker, or if the earlier block cannot be reopened,
+            // the mistapped block at least gets the right domain.
+            if (!resumed && state.active?.id === undo.activeId) relabelActiveBlock(undo.fromCategoryId);
+          });
           return;
         }
         const cutAt = activePendingCut();
@@ -1574,7 +1628,7 @@
           };
           // Only a plain tap onto another domain can be undone by tapping it again.
           state.lastSwitch = fromCategoryId && fromCategoryId !== categoryId && !backdatedAt
-            ? { activeId: state.active.id, fromCategoryId, at: new Date().toISOString() }
+            ? { activeId: state.active.id, fromCategoryId, fromBlockId: endedBlock?.id || "", at: new Date().toISOString() }
             : null;
           // Check-ins already past at the back-dated start are not news.
           if (backdatedAt) state.active.reminderCount = Math.floor((Date.now() - transitionAt.getTime()) / thirtyMinuteSignalMs);
