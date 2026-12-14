@@ -1,9 +1,9 @@
-const cacheName = "timeblock-reality-v58-fresh-on-open";
+const cacheName = "timeblock-reality-v59-undo-tap";
 const assets = [
-  "./?v=20261214-fresh-on-open",
-  "index.html?v=20261214-fresh-on-open",
-  "manifest.webmanifest?v=20261214-fresh-on-open",
-  "push-config.js?v=20261214-fresh-on-open",
+  "./?v=20261214-undo-tap",
+  "index.html?v=20261214-undo-tap",
+  "manifest.webmanifest?v=20261214-undo-tap",
+  "push-config.js?v=20261214-undo-tap",
   "icon.svg",
 ];
 
@@ -68,7 +68,7 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of clients) {
         if (client.url.startsWith(self.location.origin) && "focus" in client) return client.focus();
       }
-      return self.clients.openWindow("./?v=20261214-fresh-on-open");
+      return self.clients.openWindow("./?v=20261214-undo-tap");
     }),
   );
 });

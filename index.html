@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261214-fresh-on-open" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261214-undo-tap" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1193,7 +1193,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261214-fresh-on-open"></script>
+    <script src="push-config.js?v=20261214-undo-tap"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1499,7 +1499,29 @@
         render();
       }
 
+      // A mistap is usually noticed at once: tapping that same domain again
+      // within a minute puts the domain that was running before back.
+
+
+      function undoableSwitchFor(categoryId) {
+        const last = state.lastSwitch;
+        if (!last || !state.active || last.activeId !== state.active.id) return null;
+        if (state.active.categoryId !== categoryId || last.fromCategoryId === categoryId) return null;
+        if (!categories.some((item) => item.id === last.fromCategoryId)) return null;
+        const age = Date.now() - new Date(last.at).getTime();
+        return age >= 0 && age <= 60 * 1000 ? last : null;
+      }
+
       function tapDomain(categoryId) {
+        const undo = undoableSwitchFor(categoryId);
+        if (undo) {
+          if (isCaptureLocked()) return;
+          state.lastSwitch = null;
+          logAction(`undo tap ${categoryShortLabel(categoryId)} -> ${categoryShortLabel(undo.fromCategoryId)}`);
+          relabelActiveBlock(undo.fromCategoryId);
+          updateSyncStatus(`Tap undone - back to ${categoryShortLabel(undo.fromCategoryId)}`);
+          return;
+        }
         const cutAt = activePendingCut();
         state.pendingCut = null;
         saveState();
@@ -1538,6 +1560,7 @@
           logAction(`start ${categoryShortLabel(categoryId)}`);
           // One timestamp makes a domain switch continuous: the old block ends exactly when the next starts.
           const transitionAt = backdatedAt ? new Date(backdatedAt) : new Date();
+          const fromCategoryId = state.active?.categoryId || "";
           localActiveSeq += 1;
           const endedBlock = finishActiveBlockLocally(transitionAt);
           state.active = {
@@ -1549,6 +1572,10 @@
             // switch sends a time, so phone clock drift cannot reject a tap.
             ...(backdatedAt ? { backdated: true } : {}),
           };
+          // Only a plain tap onto another domain can be undone by tapping it again.
+          state.lastSwitch = fromCategoryId && fromCategoryId !== categoryId && !backdatedAt
+            ? { activeId: state.active.id, fromCategoryId, at: new Date().toISOString() }
+            : null;
           // Check-ins already past at the back-dated start are not news.
           if (backdatedAt) state.active.reminderCount = Math.floor((Date.now() - transitionAt.getTime()) / thirtyMinuteSignalMs);
           saveState();
@@ -4175,6 +4202,7 @@
             actual: Array.isArray(saved.actual) ? saved.actual : [],
             active: saved.active || null,
             pendingCut: saved.pendingCut || null,
+            lastSwitch: saved.lastSwitch || null,
             calendars: saved.calendars || null,
             google: { ...defaultGoogleState(), ...(saved.google || {}) },
             syncQueue: Array.isArray(saved.syncQueue) ? saved.syncQueue : [],
