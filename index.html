@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261214-undo-resumes" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261225-note-fits" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -189,6 +189,8 @@
 
       .active-note-button {
         flex: 1 1 100%;
+        /* Without this a long note stretches the button past the card. */
+        min-width: 0;
         display: flex;
         align-items: center;
         gap: 10px;
@@ -204,9 +206,13 @@
       .active-note-preview {
         flex: 1 1 auto;
         min-width: 0;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
         overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
+        /* Room for Thai vowels, or the hidden third line's marks peek out. */
+        line-height: 1.65;
         font-weight: 600;
       }
 
@@ -1193,7 +1199,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261214-undo-resumes"></script>
+    <script src="push-config.js?v=20261225-note-fits"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
