@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261225-note-fits" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261228-undo-after-cut" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1199,7 +1199,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261225-note-fits"></script>
+    <script src="push-config.js?v=20261228-undo-after-cut"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -1632,8 +1632,9 @@
             // switch sends a time, so phone clock drift cannot reject a tap.
             ...(backdatedAt ? { backdated: true } : {}),
           };
-          // Only a plain tap onto another domain can be undone by tapping it again.
-          state.lastSwitch = fromCategoryId && fromCategoryId !== categoryId && !backdatedAt
+          // Any switch onto another domain can be undone by tapping it again. The
+          // minute runs from the tap, not from a back-dated start (Cut now).
+          state.lastSwitch = fromCategoryId && fromCategoryId !== categoryId
             ? { activeId: state.active.id, fromCategoryId, fromBlockId: endedBlock?.id || "", at: new Date().toISOString() }
             : null;
           // Check-ins already past at the back-dated start are not news.
