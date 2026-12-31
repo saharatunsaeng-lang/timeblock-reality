@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261231-last-hours" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261231-today-hours" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1199,7 +1199,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261231-last-hours"></script>
+    <script src="push-config.js?v=20261231-today-hours"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -3344,7 +3344,7 @@
         node.style.height = `${blockHeight}px`;
 
         const code = categoryShortLabel(block.categoryId);
-        const range = `${formatTime(block.start)}-${formatTime(block.end)} · ${minutes}m`;
+        const range = `${formatTime(block.start)}-${formatTime(block.end)} · ${formatHours(minutes)}`;
         if (blockHeight >= dayGridDetailMinHeight) {
           node.innerHTML = `<strong>${escapeHtml(code)}</strong><span>${escapeHtml(range)}</span>`;
         } else if (blockHeight >= dayGridLabelMinHeight) {
