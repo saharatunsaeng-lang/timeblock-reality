@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2eee6" />
-    <link rel="manifest" href="manifest.webmanifest?v=20261228-undo-after-cut" />
+    <link rel="manifest" href="manifest.webmanifest?v=20261231-last-hours" />
     <title>TimeBlock Reality</title>
     <style>
       :root {
@@ -1199,7 +1199,7 @@
       </form>
     </section>
 
-    <script src="push-config.js?v=20261228-undo-after-cut"></script>
+    <script src="push-config.js?v=20261231-last-hours"></script>
     <script>
       const categories = [
         { id: "bd", code: "1 BD", name: "Body & Diet" },
@@ -3193,7 +3193,7 @@
           return;
         }
         els.lastBlockLabel.textContent = `Last${blockDaySuffix(block.start)}`;
-        els.lastBlockTitle.textContent = `${categoryShortLabel(block.categoryId)} ${formatTime(block.start)}-${formatTime(block.end)} · ${minutesBetween(block.start, block.end)}m`;
+        els.lastBlockTitle.textContent = `${categoryShortLabel(block.categoryId)} ${formatTime(block.start)}-${formatTime(block.end)} · ${formatHours(minutesBetween(block.start, block.end))}`;
         const syncState = getBlockSyncState(block);
         const needsReconnect = !syncState.isSynced && !syncState.isSyncing && !googleAccessToken;
         els.lastSyncStatus.textContent = needsReconnect

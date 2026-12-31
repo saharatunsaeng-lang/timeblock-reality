@@ -1,9 +1,9 @@
-const cacheName = "timeblock-reality-v62-undo-after-cut";
+const cacheName = "timeblock-reality-v63-last-hours";
 const assets = [
-  "./?v=20261228-undo-after-cut",
-  "index.html?v=20261228-undo-after-cut",
-  "manifest.webmanifest?v=20261228-undo-after-cut",
-  "push-config.js?v=20261228-undo-after-cut",
+  "./?v=20261231-last-hours",
+  "index.html?v=20261231-last-hours",
+  "manifest.webmanifest?v=20261231-last-hours",
+  "push-config.js?v=20261231-last-hours",
   "icon.svg",
 ];
 
@@ -68,7 +68,7 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of clients) {
         if (client.url.startsWith(self.location.origin) && "focus" in client) return client.focus();
       }
-      return self.clients.openWindow("./?v=20261228-undo-after-cut");
+      return self.clients.openWindow("./?v=20261231-last-hours");
     }),
   );
 });
